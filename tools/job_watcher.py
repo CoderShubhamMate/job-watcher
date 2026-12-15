@@ -27,7 +27,8 @@ TECH_ROLE_KEYWORDS = [
 NON_TECH_EXCLUDE = [
     "annotator", "korean", "french", "spanish", "german", "product manager",
     "product operations", "sales", "marketing", "hr", "recruiter", "content",
-    "writer", "voice", "customer support", "data entry", "ai trainer"
+    "writer", "voice", "customer support", "data entry", "ai trainer",
+    "phd", "doctorate", "postdoc", "senior", "staff", "principal", "lead"
 ]
 
 TRAINING_KEYWORDS = [
@@ -60,11 +61,11 @@ def fetch_json(url):
 
 def location_priority(loc_str):
     loc_l = loc_str.lower()
-    if any(m in loc_l for m in MAHARASHTRA_LOCS):
+    if any(has_word(loc_l, m) for m in MAHARASHTRA_LOCS):
         return "Maharashtra (In-Office/Hybrid)"
-    if "remote" in loc_l:
+    if has_word(loc_l, "remote"):
         return "Remote (Global/India)"
-    if any(i in loc_l for i in INDIA_LOCS):
+    if any(has_word(loc_l, i) for i in INDIA_LOCS):
         return "India (Other)"
     return None
 
