@@ -8,8 +8,8 @@ from email.mime.text import MIMEText
 from datetime import datetime
 
 SIMPLIFY_URL = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
-JOB_RADAR_URL = "https://raw.githubusercontent.com/4ditya-sharma/job-radar/main/README.md"
-TRACKER_2027_URL = "https://raw.githubusercontent.com/SuryaHarikrishnan/2027-internship-tracker/master/README.md"
+JOB_RADAR_URL = "https://raw.githubusercontent.com/4ditya-sharma/job-radar/radar-data/data/jobs.json"
+TRACKER_2027_URL = "https://raw.githubusercontent.com/SuryaHarikrishnan/2027-internship-tracker/master/data/listings.json"
 SEEN_FILE = os.path.join(os.path.dirname(__file__), "seen_jobs.json")
 
 PROFILE_SKILLS = [
@@ -52,10 +52,10 @@ def save_seen(seen):
         json.dump(sorted(seen), f, indent=2)
 
 
-def fetch_text(url):
+def fetch_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": "JobWatcher/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read().decode("utf-8", errors="ignore")
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def location_priority(loc_str):
@@ -90,37 +90,6 @@ def evaluate_job(company, title, loc_str, extra_text=""):
     if len(matched_skills) >= 1 or has_training:
         return loc_tag, matched_skills, has_training
     return None
-
-
-def parse_markdown_table(md_text, source_name):
-    jobs = []
-    for line in md_text.splitlines():
-        line = line.strip()
-        if not line.startswith("|") or "---" in line:
-            continue
-        cols = [c.strip() for c in line.strip("|").split("|")]
-        if len(cols) < 3:
-            continue
-        # Extract first markdown link if present
-        url_match = re.search(r'\[.*?\]\((https?://[^\)]+)\)', line)
-        if not url_match:
-            continue
-        url = url_match.group(1)
-        clean_cols = [re.sub(r'\[([^\]]+)\]\([^\)]+\)', r'\1', c) for c in cols]
-        company = clean_cols[0]
-        title = clean_cols[1]
-        loc = clean_cols[2] if len(clean_cols) > 2 else "India"
-        if company.lower() in {"company", "organization", "name"}:
-            continue
-        jobs.append({
-            "id": f"{source_name}:{company}:{title}:{url}",
-            "company": company,
-            "title": title,
-            "loc": loc,
-            "url": url,
-            "source": source_name
-        })
-    return jobs
 
 
 def send_email(matches):
@@ -180,26 +149,52 @@ def send_email(matches):
     print(f"Sent email alert for {len(matches)} job(s) to {to_email}.")
 
 
-def main():
-    seen = load_seen()
+def scan_all(seen=None):
+    if seen is None:
+        seen = set()
     matches = []
 
-    # 1. SimplifyJobs
+    # 1. SimplifyJobs & 2027-tracker (same JSON schema)
+    for src_name, url in [("SimplifyJobs", SIMPLIFY_URL), ("2027-tracker", TRACKER_2027_URL)]:
+        try:
+            listings = fetch_json(url)
+            for job in listings:
+                if not job.get("active", True) or not job.get("is_visible", True):
+                    continue
+                job_id = str(job.get("id") or f"{src_name}:{job.get('company_name')}:{job.get('title')}")
+                if job_id in seen:
+                    continue
+                loc_str = " ".join(job.get("locations", [])) if isinstance(job.get("locations"), list) else str(job.get("locations", ""))
+                res = evaluate_job(job.get("company_name", ""), job.get("title", ""), loc_str, " ".join(job.get("terms", [])))
+                if res:
+                    loc_tag, skills, has_training = res
+                    matches.append({
+                        "source": src_name,
+                        "company": job.get("company_name", "Unknown"),
+                        "title": job.get("title", "Unknown"),
+                        "loc_tag": loc_tag,
+                        "skills": skills,
+                        "training": has_training,
+                        "url": job.get("url", "")
+                    })
+                seen.add(job_id)
+        except Exception as e:
+            print(f"Error fetching {src_name}: {e}")
+
+    # 2. job-radar (India & Remote fresher/intern JSON)
     try:
-        listings = json.loads(fetch_text(SIMPLIFY_URL))
-        for job in listings:
-            if not job.get("active", True) or not job.get("is_visible", True):
-                continue
-            job_id = str(job.get("id") or f"simplify:{job.get('company_name')}:{job.get('title')}")
+        data = fetch_json(JOB_RADAR_URL)
+        for job in data.get("jobs", []):
+            job_id = f"job-radar:{job.get('id')}"
             if job_id in seen:
                 continue
-            loc_str = " ".join(job.get("locations", [])) if isinstance(job.get("locations"), list) else str(job.get("locations", ""))
-            res = evaluate_job(job.get("company_name", ""), job.get("title", ""), loc_str, " ".join(job.get("terms", [])))
+            extra = " ".join(job.get("skills", []) + job.get("why", [])) + " " + str(job.get("kind", ""))
+            res = evaluate_job(job.get("company", ""), job.get("title", ""), job.get("loc", ""), extra)
             if res:
                 loc_tag, skills, has_training = res
                 matches.append({
-                    "source": "SimplifyJobs",
-                    "company": job.get("company_name", "Unknown"),
+                    "source": "job-radar",
+                    "company": job.get("company", "Unknown"),
                     "title": job.get("title", "Unknown"),
                     "loc_tag": loc_tag,
                     "skills": skills,
@@ -208,31 +203,14 @@ def main():
                 })
             seen.add(job_id)
     except Exception as e:
-        print(f"Error fetching SimplifyJobs: {e}")
+        print(f"Error fetching job-radar: {e}")
 
-    # 2. India-focused repos
-    for src_name, url in [("job-radar", JOB_RADAR_URL), ("2027-tracker", TRACKER_2027_URL)]:
-        try:
-            md_jobs = parse_markdown_table(fetch_text(url), src_name)
-            for job in md_jobs:
-                if job["id"] in seen:
-                    continue
-                res = evaluate_job(job["company"], job["title"], job["loc"])
-                if res:
-                    loc_tag, skills, has_training = res
-                    matches.append({
-                        "source": src_name,
-                        "company": job["company"],
-                        "title": job["title"],
-                        "loc_tag": loc_tag,
-                        "skills": skills,
-                        "training": has_training,
-                        "url": job["url"]
-                    })
-                seen.add(job["id"])
-        except Exception as e:
-            print(f"Error fetching {src_name}: {e}")
+    return matches, seen
 
+
+def main():
+    seen = load_seen()
+    matches, seen = scan_all(seen)
     save_seen(seen)
     if matches:
         send_email(matches)
