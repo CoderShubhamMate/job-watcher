@@ -11,9 +11,9 @@ SEEN_FILE = os.path.join(os.path.dirname(__file__), "seen_jobs.json")
 
 # Profile skills from Master_Data
 PROFILE_SKILLS = {
-    "python", "java", "sql", "javascript", "typescript", "c++", "php",
+    "python", "sql", "javascript", "typescript", "c++", "php",
     "rest api", "rest apis", "fastapi", "node.js", "nodejs", "express",
-    "spring boot", "postgresql", "mysql", "oracle", "pandas", "numpy",
+    "postgresql", "mysql", "oracle", "pandas", "numpy",
     "git", "postman", "pytest", "docker", "aws", "rag", "nlp", "machine learning"
 }
 
