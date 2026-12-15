@@ -209,6 +209,27 @@ def scan_all(seen=None):
     return matches, seen
 
 
+def send_empty_email():
+    gmail_user = os.environ.get("GMAIL_USER")
+    gmail_pass = os.environ.get("GMAIL_APP_PASSWORD")
+    to_email = (os.environ.get("NOTIFY_EMAIL") or "").strip() or (gmail_user or "").strip()
+    if not gmail_user or not gmail_pass:
+        print("No new matching tech jobs found.")
+        return
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = "[Job Alert] No New Matching Jobs in Past Hour"
+    msg["From"] = gmail_user
+    msg["To"] = to_email
+    html = f"<p>No new matching tech jobs were posted in the past hour (checked {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}).</p>"
+    msg.attach(MIMEText(html, "html"))
+
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+        server.login(gmail_user, gmail_pass)
+        server.sendmail(gmail_user, to_email, msg.as_string())
+    print(f"Sent 'no new jobs' email to {to_email}.")
+
+
 def main():
     seen = load_seen()
     matches, seen = scan_all(seen)
@@ -216,7 +237,7 @@ def main():
     if matches:
         send_email(matches)
     else:
-        print("No new matching tech jobs found.")
+        send_empty_email()
 
 
 if __name__ == "__main__":
