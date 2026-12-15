@@ -70,7 +70,7 @@ def score_job(job):
 def send_email(matches):
     gmail_user = os.environ.get("GMAIL_USER")
     gmail_pass = os.environ.get("GMAIL_APP_PASSWORD")
-    to_email = os.environ.get("NOTIFY_EMAIL", gmail_user)
+    to_email = os.environ.get("NOTIFY_EMAIL") or gmail_user
 
     if not gmail_user or not gmail_pass:
         print("GMAIL_USER or GMAIL_APP_PASSWORD not set. Printing matches instead:")
