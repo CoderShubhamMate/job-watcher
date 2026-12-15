@@ -2,7 +2,7 @@ name: SimplifyJobs New Grad Watcher
 
 on:
   schedule:
-    - cron: '0 * * * *'  # Every 1 hour
+    - cron: '17 * * * *'  # Every 1 hour (at :17 past the hour for reliable GitHub cron)
   workflow_dispatch:
 
 permissions:
