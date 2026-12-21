@@ -24,6 +24,12 @@ TECH_ROLE_KEYWORDS = [
     "python", "data", "ai", "ml", "devops", "cloud", "sde", "swe", "tech"
 ]
 
+INDIA_ANALYST_TITLES = [
+    "junior data analyst", "mis executive", "reporting analyst",
+    "operations analyst", "data quality analyst", "bi analyst trainee",
+    "graduate analyst", "data analytics intern"
+]
+
 NON_TECH_EXCLUDE = [
     "annotator", "korean", "french", "spanish", "german", "product manager",
     "product operations", "sales", "marketing", "hr", "recruiter", "content",
@@ -78,8 +84,6 @@ def evaluate_job(company, title, loc_str, extra_text=""):
     text = f"{title} {company} {extra_text}".lower()
     if any(bad in text for bad in NON_TECH_EXCLUDE):
         return None
-    if not any(has_word(text, tk) for tk in TECH_ROLE_KEYWORDS):
-        return None
 
     loc_tag = location_priority(loc_str)
     if not loc_tag:
@@ -87,6 +91,14 @@ def evaluate_job(company, title, loc_str, extra_text=""):
 
     matched_skills = [s for s in PROFILE_SKILLS if has_word(text, s)]
     has_training = any(has_word(text, k) for k in TRAINING_KEYWORDS)
+
+    if any(has_word(title.lower(), t) for t in INDIA_ANALYST_TITLES):
+        if loc_tag in ("Maharashtra (In-Office/Hybrid)", "India (Other)"):
+            return loc_tag, matched_skills, has_training
+        return None
+
+    if not any(has_word(text, tk) for tk in TECH_ROLE_KEYWORDS):
+        return None
 
     if len(matched_skills) >= 1 or has_training:
         return loc_tag, matched_skills, has_training
