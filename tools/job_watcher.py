@@ -5,12 +5,17 @@ import smtplib
 import urllib.request
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from datetime import datetime
+from datetime import datetime, timezone
 
 SIMPLIFY_URL = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json"
 JOB_RADAR_URL = "https://raw.githubusercontent.com/4ditya-sharma/job-radar/radar-data/data/jobs.json"
 TRACKER_2027_URL = "https://raw.githubusercontent.com/SuryaHarikrishnan/2027-internship-tracker/master/data/listings.json"
 SEEN_FILE = os.path.join(os.path.dirname(__file__), "seen_jobs.json")
+STATE_FILE = os.path.join(os.path.dirname(__file__), "watcher_state.json")
+
+ALERT_INTERVAL_HOURS = max(1, int(os.environ.get("ALERT_INTERVAL_HOURS", "2")))
+SEND_EMPTY_EMAIL = os.environ.get("SEND_EMPTY_EMAIL", "true").strip().lower() in ("1", "true", "yes")
+FORCE_EMAIL = os.environ.get("FORCE_EMAIL", "false").strip().lower() in ("1", "true", "yes")
 
 PROFILE_SKILLS = [
     "python", "sql", "javascript", "typescript", "c++", "php",
@@ -59,6 +64,40 @@ def save_seen(seen):
         json.dump(sorted(seen), f, indent=2)
 
 
+def load_state():
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict):
+                return {
+                    "last_email_utc": data.get("last_email_utc"),
+                    "pending_matches": data.get("pending_matches") or [],
+                }
+    return {"last_email_utc": None, "pending_matches": []}
+
+
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2)
+
+
+def interval_labels(hours):
+    if hours == 1:
+        return "Past Hour", "past hour"
+    return f"Past {hours} Hours", f"past {hours} hours"
+
+
+def dedupe_matches(matches):
+    seen_keys = set()
+    unique = []
+    for m in matches:
+        key = (m.get("source", ""), m.get("company", ""), m.get("title", ""), m.get("url", ""))
+        if key not in seen_keys:
+            seen_keys.add(key)
+            unique.append(m)
+    return unique
+
+
 def fetch_json(url):
     req = urllib.request.Request(url, headers={"User-Agent": "JobWatcher/1.0"})
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -105,7 +144,7 @@ def evaluate_job(company, title, loc_str, extra_text=""):
     return None
 
 
-def send_email(matches):
+def send_email(matches, interval_hours=ALERT_INTERVAL_HOURS):
     gmail_user = os.environ.get("GMAIL_USER")
     gmail_pass = os.environ.get("GMAIL_APP_PASSWORD")
     to_email = (os.environ.get("NOTIFY_EMAIL") or "").strip() or (gmail_user or "").strip()
@@ -114,8 +153,9 @@ def send_email(matches):
         print("GMAIL_USER or GMAIL_APP_PASSWORD not set. Printing matches instead:")
         for m in matches:
             print(f"- [{m['source']}] {m['company']} | {m['title']} | {m['loc_tag']} | {m['url']}")
-        return
+        return False
 
+    _, lower_label = interval_labels(interval_hours)
     msg = MIMEMultipart("alternative")
     msg["Subject"] = f"[Job Alert] {len(matches)} New Tech Fresher/Grad Match(es)"
     msg["From"] = gmail_user
@@ -137,9 +177,10 @@ def send_email(matches):
         </tr>
         """
 
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     html = f"""
     <html><body>
-      <h3>New Tech Job Matches (checked {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')})</h3>
+      <h3>New Tech Job Matches ({lower_label}, checked {now_str})</h3>
       <table style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif;font-size:13px;">
         <tr style="background:#f4f4f4;">
           <th style="padding:8px;border:1px solid #ddd;text-align:left;">Source</th>
@@ -160,6 +201,7 @@ def send_email(matches):
         server.login(gmail_user, gmail_pass)
         server.sendmail(gmail_user, to_email, msg.as_string())
     print(f"Sent email alert for {len(matches)} job(s) to {to_email}.")
+    return True
 
 
 def scan_all(seen=None):
@@ -221,35 +263,76 @@ def scan_all(seen=None):
     return matches, seen
 
 
-def send_empty_email():
+def send_empty_email(interval_hours=ALERT_INTERVAL_HOURS):
+    title_label, lower_label = interval_labels(interval_hours)
     gmail_user = os.environ.get("GMAIL_USER")
     gmail_pass = os.environ.get("GMAIL_APP_PASSWORD")
     to_email = (os.environ.get("NOTIFY_EMAIL") or "").strip() or (gmail_user or "").strip()
     if not gmail_user or not gmail_pass:
-        print("No new matching tech jobs found.")
-        return
+        print(f"No new matching tech jobs found in the {lower_label}.")
+        return False
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = "[Job Alert] No New Matching Jobs in Past Hour"
+    msg["Subject"] = f"[Job Alert] No New Matching Jobs in {title_label}"
     msg["From"] = gmail_user
     msg["To"] = to_email
-    html = f"<p>No new matching tech jobs were posted in the past hour (checked {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}).</p>"
+    now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    html = f"<p>No new matching tech jobs were posted in the {lower_label} (checked {now_str}).</p>"
     msg.attach(MIMEText(html, "html"))
 
     with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
         server.login(gmail_user, gmail_pass)
         server.sendmail(gmail_user, to_email, msg.as_string())
-    print(f"Sent 'no new jobs' email to {to_email}.")
+    print(f"Sent 'no new jobs ({lower_label})' email to {to_email}.")
+    return True
+
+
+def should_send_email(last_email_utc, now_utc, interval_hours=ALERT_INTERVAL_HOURS, force=FORCE_EMAIL):
+    if force or not last_email_utc:
+        return True
+    try:
+        last_dt = datetime.fromisoformat(last_email_utc)
+        if last_dt.tzinfo is None:
+            last_dt = last_dt.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return True
+    # 10-minute grace so fixed-minute triggers (e.g., :01 every 2h) never drift or skip.
+    cooldown_seconds = max(0, interval_hours * 3600 - 600)
+    return (now_utc - last_dt).total_seconds() >= cooldown_seconds
 
 
 def main():
     seen = load_seen()
+    state = load_state()
     matches, seen = scan_all(seen)
     save_seen(seen)
-    if matches:
-        send_email(matches)
+
+    combined_matches = dedupe_matches(state["pending_matches"] + matches)
+    now_utc = datetime.now(timezone.utc)
+
+    if not should_send_email(state["last_email_utc"], now_utc):
+        state["pending_matches"] = combined_matches
+        save_state(state)
+        print(
+            f"Cooldown active ({ALERT_INTERVAL_HOURS}h window); skipped email "
+            f"and buffered {len(combined_matches)} pending match(es)."
+        )
+        return
+
+    sent = False
+    if combined_matches:
+        sent = send_email(combined_matches, ALERT_INTERVAL_HOURS)
+    elif SEND_EMPTY_EMAIL:
+        sent = send_empty_email(ALERT_INTERVAL_HOURS)
     else:
-        send_empty_email()
+        print("No new matching tech jobs found; empty-run email disabled.")
+
+    if sent or (not combined_matches and not SEND_EMPTY_EMAIL):
+        state["last_email_utc"] = now_utc.isoformat()
+        state["pending_matches"] = []
+    else:
+        state["pending_matches"] = combined_matches
+    save_state(state)
 
 
 if __name__ == "__main__":

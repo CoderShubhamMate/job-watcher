@@ -2,8 +2,18 @@ name: SimplifyJobs New Grad Watcher
 
 on:
   schedule:
-    - cron: '17 * * * *'  # Every 1 hour (at :17 past the hour for reliable GitHub cron)
+    - cron: '17 */2 * * *'  # Every 2 hours (at :17 past every 2nd hour)
   workflow_dispatch:
+    inputs:
+      force_email:
+        description: 'Force send email immediately (ignore 2-hour cooldown)'
+        required: false
+        default: 'false'
+        type: boolean
+
+concurrency:
+  group: job-watcher
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -25,12 +35,15 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           NOTIFY_EMAIL: ${{ secrets.NOTIFY_EMAIL }}
+          ALERT_INTERVAL_HOURS: '2'
+          SEND_EMPTY_EMAIL: 'true'
+          FORCE_EMAIL: ${{ inputs.force_email || 'false' }}
         run: python tools/job_watcher.py
 
-      - name: Commit updated seen_jobs.json
+      - name: Commit updated watcher state
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add tools/seen_jobs.json
-          git diff --staged --quiet || git commit -m "chore: update seen_jobs.json"
+          git add tools/seen_jobs.json tools/watcher_state.json
+          git diff --staged --quiet || git commit -m "chore: update watcher state"
           git push
