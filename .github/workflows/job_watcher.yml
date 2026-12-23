@@ -8,7 +8,7 @@ on:
       force_email:
         description: 'Force send email immediately (ignore 2-hour cooldown)'
         required: false
-        default: 'false'
+        default: false
         type: boolean
 
 concurrency:
