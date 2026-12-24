@@ -1,4 +1,42 @@
 {
   "last_email_utc": "2026-12-24T08:01:30.423120+00:00",
-  "pending_matches": []
+  "pending_matches": [
+    {
+      "source": "job-radar",
+      "company": "Brillio",
+      "title": "Associate Data Engineer - R01575048",
+      "loc_tag": "India (Other)",
+      "skills": [
+        "python",
+        "sql",
+        "rag",
+        "nlp"
+      ],
+      "training": false,
+      "url": "https://jobs.lever.co/brillio-2/bf650bfa-58d1-42f2-b7b6-256edbd9e295"
+    },
+    {
+      "source": "job-radar",
+      "company": "Point72",
+      "title": "Software Engineer, BPA",
+      "loc_tag": "India (Other)",
+      "skills": [
+        "python",
+        "sql"
+      ],
+      "training": false,
+      "url": "https://boards.greenhouse.io/point72/jobs/8985348002?gh_jid=8985348002"
+    },
+    {
+      "source": "job-radar",
+      "company": "Smallest.ai",
+      "title": "Backend Engineer - Payments",
+      "loc_tag": "India (Other)",
+      "skills": [
+        "python"
+      ],
+      "training": false,
+      "url": "https://jobs.ashbyhq.com/smallest/ee55fa7b-c0b6-47fe-89f6-b1db15b4b00c"
+    }
+  ]
 }
