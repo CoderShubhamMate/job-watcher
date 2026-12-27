@@ -1,19 +1,4 @@
 {
-  "last_email_utc": "2026-12-27T08:01:20.875564+00:00",
-  "pending_matches": [
-    {
-      "source": "job-radar",
-      "company": "AppZen",
-      "title": "AI/ML Engineer",
-      "loc_tag": "Maharashtra (In-Office/Hybrid)",
-      "skills": [
-        "python",
-        "git",
-        "rag",
-        "nlp"
-      ],
-      "training": false,
-      "url": "https://jobs.lever.co/appzen/4db3ad03-1d05-4bff-b371-2667a31595ed"
-    }
-  ]
+  "last_email_utc": "2026-12-27T10:01:25.444310+00:00",
+  "pending_matches": []
 }
