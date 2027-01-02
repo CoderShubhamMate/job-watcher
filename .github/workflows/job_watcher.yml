@@ -46,4 +46,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add tools/seen_jobs.json tools/watcher_state.json
           git diff --staged --quiet || git commit -m "chore: update watcher state"
+          git pull --rebase origin main
           git push

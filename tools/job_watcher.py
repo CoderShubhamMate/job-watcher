@@ -44,6 +44,34 @@ NON_TECH_EXCLUDE = [
     "phd", "doctorate", "postdoc", "senior", "staff", "principal", "lead"
 ]
 
+EXPERIENCE_EXCLUDE_WORDS = [
+    "sr", "sr.", "sde 2", "sde-2", "sde2", "sde 3", "sde-3", "sde3",
+    "swe ii", "swe iii", "engineer ii", "engineer iii", "developer ii",
+    "2 years", "2+ years", "2 yrs", "2+", "3 years", "3+ years", "3 yrs", "3+",
+    "4 years", "4+ years", "4 yrs", "4+", "5 years", "5+ years", "5 yrs", "5+",
+]
+
+DISPLAY_NAMES = {
+    "enterpret": "Enterpret",
+    "greenlandinvestmentmanagement": "Greenland Investment Management",
+    "sonicwall": "SonicWall",
+    "karya": "Karya",
+    "zinier": "Zinier",
+    "bitgo": "BitGo",
+    "razorpaysoftwareprivatelimited": "Razorpay",
+    "rubrik": "Rubrik",
+    "secfix": "Secfix",
+    "certifyos": "CertifyOS",
+    "sarvam": "Sarvam",
+    "bolna": "Bolna AI",
+    "aiprise": "AiPrise",
+    "cred": "CRED",
+    "meesho": "Meesho",
+    "paytm": "Paytm",
+    "nium": "Nium",
+    "safe": "Safe",
+}
+
 TRAINING_KEYWORDS = [
     "training", "bootcamp", "rotational", "academy", "apprentice",
     "mentorship", "onboarding", "new grad", "fresher", "trainee",
@@ -93,11 +121,28 @@ def dedupe_matches(matches):
     seen_keys = set()
     unique = []
     for m in matches:
-        key = (m.get("source", ""), m.get("company", ""), m.get("title", ""), m.get("url", ""))
+        key = (m.get("company", "").strip().lower(), m.get("title", "").strip().lower())
         if key not in seen_keys:
             seen_keys.add(key)
             unique.append(m)
     return unique
+
+
+def sort_matches(matches):
+    loc_rank = {
+        "Maharashtra (In-Office/Hybrid)": 0,
+        "Remote (Global/India)": 1,
+        "India (Other)": 2,
+    }
+    return sorted(
+        matches,
+        key=lambda m: (
+            0 if m.get("training") else 1,
+            loc_rank.get(m.get("loc_tag", ""), 3),
+            -len(m.get("skills") or []),
+            m.get("company", "").lower(),
+        ),
+    )
 
 
 def load_applied():
@@ -183,6 +228,8 @@ def evaluate_job(company, title, loc_str, extra_text=""):
     title_l = (title or "").lower()
     text = f"{title} {company} {extra_text}".lower()
     if any(bad in text for bad in NON_TECH_EXCLUDE):
+        return None
+    if any(has_word(title_l, bad) for bad in EXPERIENCE_EXCLUDE_WORDS):
         return None
     if has_word(title_l, "java"):
         return None
@@ -273,19 +320,22 @@ def scan_all(seen=None, applied=None):
     if applied is None:
         applied = load_applied()
     matches = []
+    source_counts = {}
 
     def try_add(source, seen_id, company, title, loc_str, url, extra_text="", raw_job_id=""):
+        source_counts[source] = source_counts.get(source, 0) + 1
         if seen_id in seen:
             return
-        if is_applied(applied, job_id=raw_job_id, url=url, company=company, title=title):
+        display_company = DISPLAY_NAMES.get((company or "").strip().lower(), company or "Unknown")
+        if is_applied(applied, job_id=raw_job_id, url=url, company=display_company, title=title):
             seen.add(seen_id)
             return
-        res = evaluate_job(company, title, loc_str, extra_text)
+        res = evaluate_job(display_company, title, loc_str, extra_text)
         if res:
             loc_tag, skills, has_training = res
             matches.append({
                 "source": source,
-                "company": company or "Unknown",
+                "company": display_company,
                 "title": title or "Unknown",
                 "loc_tag": loc_tag,
                 "skills": skills,
@@ -430,6 +480,9 @@ def scan_all(seen=None, applied=None):
         except Exception as e:
             print(f"Error fetching SmartRecruiters/{comp_id}: {e}")
 
+    if source_counts:
+        summary = ", ".join(f"{k}: {v}" for k, v in sorted(source_counts.items()))
+        print(f"Scanned jobs by source -> {summary}")
     return matches, seen
 
 
@@ -477,7 +530,7 @@ def main():
     matches, seen = scan_all(seen)
     save_seen(seen)
 
-    combined_matches = dedupe_matches(state["pending_matches"] + matches)
+    combined_matches = sort_matches(dedupe_matches(state["pending_matches"] + matches))
     now_utc = datetime.now(timezone.utc)
 
     if not should_send_email(state["last_email_utc"], now_utc):
