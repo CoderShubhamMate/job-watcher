@@ -12,6 +12,8 @@ JOB_RADAR_URL = "https://raw.githubusercontent.com/4ditya-sharma/job-radar/radar
 TRACKER_2027_URL = "https://raw.githubusercontent.com/SuryaHarikrishnan/2027-internship-tracker/master/data/listings.json"
 SEEN_FILE = os.path.join(os.path.dirname(__file__), "seen_jobs.json")
 STATE_FILE = os.path.join(os.path.dirname(__file__), "watcher_state.json")
+SOURCES_FILE = os.path.join(os.path.dirname(__file__), "career_sources.json")
+APPLIED_FILE = os.path.join(os.path.dirname(__file__), "applied_jobs.json")
 
 ALERT_INTERVAL_HOURS = max(1, int(os.environ.get("ALERT_INTERVAL_HOURS", "2")))
 SEND_EMPTY_EMAIL = os.environ.get("SEND_EMPTY_EMAIL", "true").strip().lower() in ("1", "true", "yes")
@@ -98,20 +100,78 @@ def dedupe_matches(matches):
     return unique
 
 
-def fetch_json(url):
+def load_applied():
+    if os.path.exists(APPLIED_FILE):
+        with open(APPLIED_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return {
+                "job_ids": {str(x).strip().lower() for x in data.get("job_ids", []) if x},
+                "urls": {str(x).strip().split("?")[0].rstrip("/").lower() for x in data.get("urls", []) if x},
+                "keys": {str(x).strip().lower() for x in data.get("keys", []) if x},
+            }
+    return {"job_ids": set(), "urls": set(), "keys": set()}
+
+
+def is_applied(applied, job_id="", url="", company="", title=""):
+    if job_id and str(job_id).strip().lower() in applied["job_ids"]:
+        return True
+    if url:
+        norm_url = str(url).strip().split("?")[0].rstrip("/").lower()
+        if norm_url in applied["urls"]:
+            return True
+    if company and title:
+        key = f"{company.strip().lower()}|{title.strip().lower()}"
+        if key in applied["keys"]:
+            return True
+    return False
+
+
+def load_sources():
+    if os.path.exists(SOURCES_FILE):
+        with open(SOURCES_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def fetch_json(url, timeout=20):
     req = urllib.request.Request(url, headers={"User-Agent": "JobWatcher/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def post_json(url, payload, timeout=20):
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "User-Agent": "JobWatcher/1.0",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+FOREIGN_REMOTE_EXCLUDE = (
+    "us only", "usa only", "united states only", "uk only", "united kingdom only",
+    "eu only", "europe only", "canada only", "latam only", "emea only",
+    "must be located in the us", "must reside in the us", "north america only",
+)
+
+
 def location_priority(loc_str):
-    loc_l = loc_str.lower()
+    loc_l = (loc_str or "").lower()
+    if any(bad in loc_l for bad in FOREIGN_REMOTE_EXCLUDE):
+        return None
     if any(has_word(loc_l, m) for m in MAHARASHTRA_LOCS):
         return "Maharashtra (In-Office/Hybrid)"
-    if has_word(loc_l, "remote"):
-        return "Remote (Global/India)"
     if any(has_word(loc_l, i) for i in INDIA_LOCS):
         return "India (Other)"
+    if has_word(loc_l, "remote"):
+        return "Remote (Global/India)"
     return None
 
 
@@ -120,8 +180,11 @@ def has_word(text, kw):
 
 
 def evaluate_job(company, title, loc_str, extra_text=""):
+    title_l = (title or "").lower()
     text = f"{title} {company} {extra_text}".lower()
     if any(bad in text for bad in NON_TECH_EXCLUDE):
+        return None
+    if has_word(title_l, "java"):
         return None
 
     loc_tag = location_priority(loc_str)
@@ -204,10 +267,32 @@ def send_email(matches, interval_hours=ALERT_INTERVAL_HOURS):
     return True
 
 
-def scan_all(seen=None):
+def scan_all(seen=None, applied=None):
     if seen is None:
         seen = set()
+    if applied is None:
+        applied = load_applied()
     matches = []
+
+    def try_add(source, seen_id, company, title, loc_str, url, extra_text="", raw_job_id=""):
+        if seen_id in seen:
+            return
+        if is_applied(applied, job_id=raw_job_id, url=url, company=company, title=title):
+            seen.add(seen_id)
+            return
+        res = evaluate_job(company, title, loc_str, extra_text)
+        if res:
+            loc_tag, skills, has_training = res
+            matches.append({
+                "source": source,
+                "company": company or "Unknown",
+                "title": title or "Unknown",
+                "loc_tag": loc_tag,
+                "skills": skills,
+                "training": has_training,
+                "url": url or "",
+            })
+        seen.add(seen_id)
 
     # 1. SimplifyJobs & 2027-tracker (same JSON schema)
     for src_name, url in [("SimplifyJobs", SIMPLIFY_URL), ("2027-tracker", TRACKER_2027_URL)]:
@@ -217,22 +302,13 @@ def scan_all(seen=None):
                 if not job.get("active", True) or not job.get("is_visible", True):
                     continue
                 job_id = str(job.get("id") or f"{src_name}:{job.get('company_name')}:{job.get('title')}")
-                if job_id in seen:
-                    continue
                 loc_str = " ".join(job.get("locations", [])) if isinstance(job.get("locations"), list) else str(job.get("locations", ""))
-                res = evaluate_job(job.get("company_name", ""), job.get("title", ""), loc_str, " ".join(job.get("terms", [])))
-                if res:
-                    loc_tag, skills, has_training = res
-                    matches.append({
-                        "source": src_name,
-                        "company": job.get("company_name", "Unknown"),
-                        "title": job.get("title", "Unknown"),
-                        "loc_tag": loc_tag,
-                        "skills": skills,
-                        "training": has_training,
-                        "url": job.get("url", "")
-                    })
-                seen.add(job_id)
+                try_add(
+                    src_name, job_id,
+                    job.get("company_name", ""), job.get("title", ""),
+                    loc_str, job.get("url", ""),
+                    " ".join(job.get("terms", [])), raw_job_id=job.get("id", ""),
+                )
         except Exception as e:
             print(f"Error fetching {src_name}: {e}")
 
@@ -240,25 +316,119 @@ def scan_all(seen=None):
     try:
         data = fetch_json(JOB_RADAR_URL)
         for job in data.get("jobs", []):
-            job_id = f"job-radar:{job.get('id')}"
-            if job_id in seen:
-                continue
+            raw_id = str(job.get("id", ""))
             extra = " ".join(job.get("skills", []) + job.get("why", [])) + " " + str(job.get("kind", ""))
-            res = evaluate_job(job.get("company", ""), job.get("title", ""), job.get("loc", ""), extra)
-            if res:
-                loc_tag, skills, has_training = res
-                matches.append({
-                    "source": "job-radar",
-                    "company": job.get("company", "Unknown"),
-                    "title": job.get("title", "Unknown"),
-                    "loc_tag": loc_tag,
-                    "skills": skills,
-                    "training": has_training,
-                    "url": job.get("url", "")
-                })
-            seen.add(job_id)
+            try_add(
+                "job-radar", f"job-radar:{raw_id}",
+                job.get("company", ""), job.get("title", ""),
+                job.get("loc", ""), job.get("url", ""),
+                extra, raw_job_id=raw_id,
+            )
     except Exception as e:
         print(f"Error fetching job-radar: {e}")
+
+    # 3. Direct ATS boards from career_sources.json
+    sources = load_sources()
+
+    # 3a. Greenhouse
+    for slug in sources.get("greenhouse", []):
+        try:
+            data = fetch_json(f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs")
+            for job in data.get("jobs", []):
+                jid = str(job.get("id", ""))
+                loc = (job.get("location") or {}).get("name", "")
+                try_add(
+                    "Greenhouse", f"gh:{slug}:{jid}",
+                    slug, job.get("title", ""),
+                    loc, job.get("absolute_url", ""),
+                    raw_job_id=jid,
+                )
+        except Exception as e:
+            print(f"Error fetching Greenhouse/{slug}: {e}")
+
+    # 3b. Ashby
+    for slug in sources.get("ashby", []):
+        try:
+            data = fetch_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
+            for job in data.get("jobs", []):
+                jid = str(job.get("id", ""))
+                loc = job.get("location") or ""
+                if job.get("isRemote"):
+                    loc = f"{loc} Remote".strip()
+                try_add(
+                    "Ashby", f"ashby:{slug}:{jid}",
+                    slug, job.get("title", ""),
+                    loc, job.get("jobUrl", ""),
+                    job.get("department", "") or "", raw_job_id=jid,
+                )
+        except Exception as e:
+            print(f"Error fetching Ashby/{slug}: {e}")
+
+    # 3c. Lever
+    for slug in sources.get("lever", []):
+        try:
+            jobs = fetch_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
+            if not isinstance(jobs, list):
+                continue
+            for job in jobs:
+                jid = str(job.get("id", ""))
+                cats = job.get("categories") or {}
+                loc = cats.get("location", "")
+                extra = " ".join(filter(None, [cats.get("team", ""), cats.get("commitment", "")]))
+                try_add(
+                    "Lever", f"lever:{slug}:{jid}",
+                    slug, job.get("text", ""),
+                    loc, job.get("hostedUrl", ""),
+                    extra, raw_job_id=jid,
+                )
+        except Exception as e:
+            print(f"Error fetching Lever/{slug}: {e}")
+
+    # 3d. Workday CXS POST API
+    for board in sources.get("workday", []):
+        comp = board.get("company", "")
+        endpoint = board.get("endpoint", "")
+        base_url = board.get("base_url", "").rstrip("/")
+        if not endpoint:
+            continue
+        try:
+            payload = {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "India"}
+            data = post_json(endpoint, payload)
+            for job in data.get("jobPostings", []):
+                ext_path = job.get("externalPath", "")
+                url = f"{base_url}{ext_path}" if ext_path.startswith("/") else ext_path
+                bullet_fields = " ".join(job.get("bulletFields") or [])
+                jid = ext_path.split("_")[-1] if "_" in ext_path else ext_path
+                try_add(
+                    "Workday", f"wd:{comp}:{jid}",
+                    comp, job.get("title", ""),
+                    job.get("locationsText", "") or "India", url,
+                    bullet_fields, raw_job_id=jid,
+                )
+        except Exception as e:
+            print(f"Error fetching Workday/{comp}: {e}")
+
+    # 3e. SmartRecruiters
+    for comp_id in sources.get("smartrecruiters", []):
+        try:
+            data = fetch_json(f"https://api.smartrecruiters.com/v1/companies/{comp_id}/postings?limit=50")
+            for job in data.get("content", []):
+                jid = str(job.get("id", ""))
+                loc_obj = job.get("location") or {}
+                loc_parts = [loc_obj.get("city", ""), loc_obj.get("region", ""), loc_obj.get("country", "")]
+                if loc_obj.get("remote"):
+                    loc_parts.append("Remote")
+                loc = " ".join(p for p in loc_parts if p)
+                comp_name = (job.get("company") or {}).get("name", comp_id)
+                url = f"https://jobs.smartrecruiters.com/{comp_id}/{jid}"
+                try_add(
+                    "SmartRecruiters", f"sr:{comp_id}:{jid}",
+                    comp_name, job.get("name", ""),
+                    loc, url,
+                    raw_job_id=jid,
+                )
+        except Exception as e:
+            print(f"Error fetching SmartRecruiters/{comp_id}: {e}")
 
     return matches, seen
 

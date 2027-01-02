@@ -1,0 +1,91 @@
+{
+  "greenhouse": [
+    "enterpret",
+    "greenlandinvestmentmanagement",
+    "sonicwall",
+    "karya",
+    "zinier",
+    "bitgo",
+    "razorpaysoftwareprivatelimited",
+    "rubrik"
+  ],
+  "ashby": [
+    "secfix",
+    "certifyos",
+    "sarvam",
+    "bolna",
+    "aiprise"
+  ],
+  "lever": [
+    "cred",
+    "meesho",
+    "paytm",
+    "nium",
+    "safe"
+  ],
+  "workday": [
+    {
+      "company": "ReliaQuest",
+      "endpoint": "https://reliaquest.wd5.myworkdayjobs.com/wday/cxs/reliaquest/ReliaQuest_Careers/jobs",
+      "base_url": "https://reliaquest.wd5.myworkdayjobs.com/en-US/ReliaQuest_Careers"
+    },
+    {
+      "company": "TOMIA (Lumine Group)",
+      "endpoint": "https://luminegrp.wd3.myworkdayjobs.com/wday/cxs/luminegrp/TOMIA/jobs",
+      "base_url": "https://luminegrp.wd3.myworkdayjobs.com/en-US/TOMIA"
+    },
+    {
+      "company": "General Mills",
+      "endpoint": "https://genmills.wd1.myworkdayjobs.com/wday/cxs/genmills/GMI_External_Careers/jobs",
+      "base_url": "https://genmills.wd1.myworkdayjobs.com/en-US/GMI_External_Careers"
+    },
+    {
+      "company": "Salesforce",
+      "endpoint": "https://salesforce.wd12.myworkdayjobs.com/wday/cxs/salesforce/External_Career_Site/jobs",
+      "base_url": "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site"
+    },
+    {
+      "company": "Red Hat",
+      "endpoint": "https://redhat.wd5.myworkdayjobs.com/wday/cxs/redhat/Jobs/jobs",
+      "base_url": "https://redhat.wd5.myworkdayjobs.com/en-US/Jobs"
+    },
+    {
+      "company": "Visa",
+      "endpoint": "https://visa.wd5.myworkdayjobs.com/wday/cxs/visa/Visa_Early_Careers/jobs",
+      "base_url": "https://visa.wd5.myworkdayjobs.com/en-US/Visa_Early_Careers"
+    },
+    {
+      "company": "Cisco",
+      "endpoint": "https://cisco.wd5.myworkdayjobs.com/wday/cxs/cisco/Cisco_Careers/jobs",
+      "base_url": "https://cisco.wd5.myworkdayjobs.com/en-US/Cisco_Careers"
+    },
+    {
+      "company": "Barclays",
+      "endpoint": "https://barclays.wd3.myworkdayjobs.com/wday/cxs/barclays/External_Career_Site_Barclays/jobs",
+      "base_url": "https://barclays.wd3.myworkdayjobs.com/en-US/External_Career_Site_Barclays"
+    },
+    {
+      "company": "Mastercard",
+      "endpoint": "https://mastercard.wd1.myworkdayjobs.com/wday/cxs/mastercard/CorporateCareers/jobs",
+      "base_url": "https://mastercard.wd1.myworkdayjobs.com/en-US/CorporateCareers"
+    },
+    {
+      "company": "NVIDIA",
+      "endpoint": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs",
+      "base_url": "https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite"
+    },
+    {
+      "company": "Synechron",
+      "endpoint": "https://synechron.wd1.myworkdayjobs.com/wday/cxs/synechron/SynechronCareers/jobs",
+      "base_url": "https://synechron.wd1.myworkdayjobs.com/en-US/SynechronCareers"
+    }
+  ],
+  "smartrecruiters": [
+    "StandardRailTechnologies",
+    "Nagarro1",
+    "BlueberryLabsPrivateLimited",
+    "stackavenuetechnologies",
+    "TheNielsenCompany",
+    "Blend360"
+  ]
+}
